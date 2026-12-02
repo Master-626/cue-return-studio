@@ -1,0 +1,56 @@
+name: Cue return acceptance
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pcm-roundtrip:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Select hosted Node 22+
+        run: |
+          node --version
+          node -e "if(+process.versions.node.split('.')[0]<22) process.exit(1)"
+      - name: Install external reader for independent oracle
+        run: command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+      - run: node --test
+      - name: Pack twice and exercise the shipped kit
+        run: |
+          python3 scripts/package.py --out dist/a
+          python3 scripts/package.py --out dist/b
+          diff dist/a/SHA256SUMS.txt dist/b/SHA256SUMS.txt
+          (cd dist/a && sha256sum -c SHA256SUMS.txt)
+          python3 scripts/accept_kit.py --dist dist/a
+  real-browser:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - run: python -m pip install playwright==1.55.0
+      - name: Browser setup and real E2E
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export CUE_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+            export CALBENCH_BROWSER_EXECUTABLE="$CUE_BROWSER_EXECUTABLE"
+          else
+            python -m playwright install --with-deps chromium
+          fi
+          python scripts/ui_acceptance.py

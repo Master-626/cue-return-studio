@@ -1,0 +1,33 @@
+{
+  "title": "Midnight Relay",
+  "source": "Original algorithmic percussion; no external samples.",
+  "sampleRate": 48000,
+  "channels": 2,
+  "bits": 16,
+  "frames": 288000,
+  "masterSha256": "dd35c81b83cbc4fa42ba95d1ab784904c7f577fe9040ae4727fa844a9b46dc8c",
+  "preFrames": 6000,
+  "postFrames": 6000,
+  "regions": [
+    {
+      "id": "C001",
+      "label": "Backbeat",
+      "start": 48000,
+      "end": 96000,
+      "changedCoreFrames": 47926,
+      "changedHandleFrames": 11997,
+      "expectedReturnFrames": 60000,
+      "readySha256": "90b1df04a57dc16dc0d1a5c57691e19302fadb0684f0f29a6ddb7a7504472e14"
+    },
+    {
+      "id": "C002",
+      "label": "Backbeat",
+      "start": 144000,
+      "end": 192000,
+      "changedCoreFrames": 46535,
+      "changedHandleFrames": 11998,
+      "expectedReturnFrames": 60000,
+      "readySha256": "bcc8a3c4c6f30d576754ffff7f2b579aecdbc7122dc52cae54d272932fac4f72"
+    }
+  ]
+}

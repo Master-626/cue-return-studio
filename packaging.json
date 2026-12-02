@@ -1,0 +1,49 @@
+{
+  "binary": [
+    ".wav",
+    ".png",
+    ".jpg",
+    ".mp4",
+    ".zip"
+  ],
+  "kits": [
+    {
+      "file": "cue-return-studio-0.1.0-source.zip",
+      "prefixes": [
+        ""
+      ],
+      "root": "cue-return-studio-0.1.0/"
+    },
+    {
+      "file": "cue-return-studio-0.1.0-studio.zip",
+      "prefixes": [
+        "lib/",
+        "studio/",
+        "docs/PROTOCOL.md",
+        "docs/media/cover.png",
+        "docs/media/review.png",
+        "examples/",
+        "bin/"
+      ],
+      "also": [
+        "serve.mjs",
+        "scripts/make-demo.mjs",
+        "README.md",
+        "README.zh-CN.md",
+        "LICENSE",
+        "package.json"
+      ]
+    },
+    {
+      "file": "cue-return-studio-0.1.0-session.zip",
+      "prefixes": [
+        "examples/"
+      ],
+      "also": [
+        "LICENSE",
+        "scripts/make-demo.mjs",
+        "lib/zip.mjs"
+      ]
+    }
+  ]
+}
