@@ -1,6 +1,7 @@
 .gitattributes
 .github/workflows/acceptance.yml
 .gitignore
+CHANGES.md
 LICENSE
 README.md
 README.zh-CN.md
@@ -32,7 +33,9 @@ package.json
 packaging.json
 release-files.txt
 scripts/accept_kit.py
+scripts/build.mjs
 scripts/check_home.py
+scripts/lint.mjs
 scripts/make-demo.mjs
 scripts/make_cover.py
 scripts/package.py
@@ -42,5 +45,6 @@ serve.mjs
 studio/index.html
 studio/studio.css
 studio/studio.js
+test/cli.test.mjs
 test/oracle.test.mjs
 test/zip.test.mjs
