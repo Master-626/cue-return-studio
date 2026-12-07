@@ -3,10 +3,27 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  node-checks:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
   pcm-roundtrip:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
@@ -23,7 +40,9 @@ jobs:
           node -e "if(+process.versions.node.split('.')[0]<22) process.exit(1)"
       - name: Install external reader for independent oracle
         run: command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
-      - run: node --test
+      - run: npm test
+        env:
+          CUE_REQUIRE_FFMPEG: "1"
       - name: Pack twice and exercise the shipped kit
         run: |
           python3 scripts/package.py --out dist/a
