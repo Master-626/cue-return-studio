@@ -88,6 +88,15 @@ successful review command writes diagnostics; it does not mean every cue is
 eligible. Even a same-length, correctly formatted file might contain the
 wrong performance: audition the content and the seam before approval.
 
+The CLI optionally accepts `review --require-eligible C001,C002`. It validates
+distinct, nonempty IDs against this exchange, then writes the same review JSON
+and stdout summary as an ordinary review. If any requested cue is ineligible,
+it prints the blocked IDs/statuses to stderr and exits 3 **after** saving the
+report; eligible requested cues exit 0 even if other cues are blocked. Input,
+option, or output errors exit 2, including unknown IDs or an existing output.
+Without this option, review keeps its original exit behavior. This check does
+not select or approve cues, and does not change any v1 file schema.
+
 ## 3. Apply and undo
 
 Apply requires the unchanged master bytes, issued exchange, the **same
@@ -124,8 +133,11 @@ restoration mode.
   exist and allow hard links. The CLI stages beside it and creates fresh
   no-clobber links; receipt.json is written last. After a hard process kill,
   an incomplete directory without a receipt is not a complete delivery.
-- Verification: run node --test with FFmpeg on PATH or FFMPEG pointing to the
-  executable. The independent CLI fixture test decodes WAVs via FFmpeg, tests
-  a one-frame-short return, and removes the source and exchange before undo.
-  Keep inverse packets private: they contain the original audio of every selected
-  core, not just numerical differences.
+- Verification: run `npm run lint`, `npm test`, and `npm run build` with Node
+  22+. All Node PCM and CLI checks run offline without an external decoder.
+  If FFmpeg is absent, only its two named decoder subtests are skipped. Set
+  `CUE_REQUIRE_FFMPEG=1` and provide FFmpeg on PATH or via `FFMPEG` to require
+  them; the independent-oracle CI job does this and fails if decoding cannot
+  run. The CLI fixture tests a one-frame-short return and removes the source
+  and exchange before undo. Keep inverse packets private: they contain the
+  original audio of every selected core, not just numerical differences.
