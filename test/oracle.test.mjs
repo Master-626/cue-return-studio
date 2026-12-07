@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdtemp, rm, mkdir, rename, readdir, unlink, access } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,6 +13,19 @@ import { decodeZip } from "../lib/zip.mjs";
 
 const REPO=dirname(dirname(fileURLToPath(import.meta.url))), EX=join(REPO,"examples");
 const FFMPEG=process.env.FFMPEG||"ffmpeg", cliFile=join(REPO,"bin","cue-return.mjs");
+const ffmpegProbe=spawnSync(FFMPEG,["-version"],{encoding:"utf8",timeout:10000});
+// An absent optional decoder must not skip the product or CLI assertions. A
+// broken installed decoder, or a mandatory CI oracle, must still fail.
+const ffmpegSkip=ffmpegProbe.error?.code==="ENOENT"&&process.env.CUE_REQUIRE_FFMPEG!=="1"
+  ? "FFmpeg is not installed; independent Node PCM/CLI checks still run. Set CUE_REQUIRE_FFMPEG=1 to require this oracle."
+  : false;
+async function externalOracle(t,name,check) {
+  await t.test(name,{skip:ffmpegSkip},()=>{
+    assert.equal(ffmpegProbe.status,0,"FFmpeg oracle is required but unavailable: "+
+      (ffmpegProbe.error?.message||ffmpegProbe.stderr||"ffmpeg -version failed"));
+    check();
+  });
+}
 const master=await readFile(join(EX,"session.wav"));
 const labels=await readFile(join(EX,"regions.txt"),"utf8");
 const opts={preFrames:6000,postFrames:6000};
@@ -39,7 +52,7 @@ function chunks(wave) {
 const pcm=wav=>chunks(wav).find(c=>c.id==="data").bytes;
 function ff(wav) {
   const r=spawnSync(FFMPEG,["-hide_banner","-nostats","-loglevel","error","-f","wav","-i","pipe:0",
-    "-map","0:a:0","-c:a","pcm_s16le","-f","s16le","pipe:1"],{input:Buffer.from(wav),maxBuffer:8*1024*1024});
+    "-map","0:a:0","-c:a","pcm_s16le","-f","s16le","pipe:1"],{input:Buffer.from(wav),maxBuffer:8*1024*1024,timeout:15000});
   assert.equal(r.status,0,"Required external FFmpeg decoder failed: "+(r.error?.message||r.stderr?.toString()));
   return r.stdout;
 }
@@ -158,7 +171,7 @@ test("approval is bound to source/exchange/returned bytes, and undo to the exact
   await assert.rejects(()=>undo(wrongAudio,result.undoEntries));
 });
 
-test("actual CLI + FFmpeg: independent decode, outside-frame checks, retry and inverse without source/exchange",async t=>{
+test("actual CLI: independent PCM checks, retry and inverse without source/exchange",async t=>{
   const arena=await mkdtemp(join(tmpdir(),"cue-e2e-"));t.after(()=>rm(arena,{recursive:true,force:true}));
   async function cmd(args,ok=true) {
     const r=spawnSync(process.execPath,[cliFile,...args],{cwd:arena,encoding:"utf8",timeout:15000});
@@ -169,14 +182,14 @@ test("actual CLI + FFmpeg: independent decode, outside-frame checks, retry and i
   await writeFile(join(arena,"returned.zip"),await readFile(join(EX,"returns-fault.zip")));
   await cmd(["send","--master","source.wav","--labels","labels.txt","--pre-frames","6000","--post-frames","6000","--out","exchange.zip"]);
   const encoded=decodeZip(await readFile(join(arena,"exchange.zip")));
-  equal(ff(encoded["clips/C001.wav"]),ff(master).subarray(42000*4,102000*4),"FFmpeg reopened sent clip and exact sample window");
+  equal(pcm(encoded["clips/C001.wav"]),pcm(master).subarray(42000*4,102000*4),"sent clip has exact sample window");
   await cmd(["review","--exchange","exchange.zip","--returns","returned.zip","--out","review.json"]);
   const args=["apply","--master","source.wav","--exchange","exchange.zip","--returns","returned.zip","--review","review.json"];
   await cmd([...args,"--select","C002","--out","job"],false);
   await assert.rejects(()=>access(join(arena,"job")));
   await cmd([...args,"--select","C001","--out","job"]);
   const fixed=await readFile(join(arena,"job","repaired.wav"));
-  equal(ff(fixed),expectedPCM(ff(master),["C001"]),"FFmpeg sample decode equals hand edit at every channel/frame across entire six seconds");
+  equal(fixed,whole(master,expectedPCM(pcm(master),["C001"])),"CLI hand edit preserves every unselected sample, header and metadata byte");
   const fixedHash=sha(fixed);
   await cmd([...args,"--select","C001","--out","job"],false);
   assert.equal(sha(await readFile(join(arena,"job","repaired.wav"))),fixedHash);
@@ -189,7 +202,12 @@ test("actual CLI + FFmpeg: independent decode, outside-frame checks, retry and i
   assert.deepEqual((await readdir(arena)).sort(),["offline"]);
   await cmd(["undo","--audio","offline/render.wav","--patch","offline/inverse.zip","--out","offline/restored.wav"]);
   const undoFile=await readFile(join(arena,"offline","restored.wav"));
-  equal(undoFile,master,"all bytes, not just decoded PCM");equal(ff(undoFile),ff(master),"restored as playable stereo PCM");
+  equal(undoFile,master,"all bytes, not just decoded PCM");
+  await externalOracle(t,"FFmpeg independently decodes CLI workprint, repair and restored stereo PCM",()=>{
+    equal(ff(encoded["clips/C001.wav"]),ff(master).subarray(42000*4,102000*4),"FFmpeg reopened sent clip and exact sample window");
+    equal(ff(fixed),expectedPCM(ff(master),["C001"]),"FFmpeg sample decode equals hand edit at every channel/frame across entire six seconds");
+    equal(ff(undoFile),ff(master),"restored as playable stereo PCM");
+  });
 });
 
 test("overlapping handles are checked against total ZIP size before issuing a packet",async()=>{
@@ -200,7 +218,7 @@ test("overlapping handles are checked against total ZIP size before issuing a pa
   await assert.rejects(()=>send(wav,many(4000),{preFrames:40000,postFrames:40000}),/256 MiB/);
 });
 
-test("24-bit mono, nonzero odd pad, missing return and handles-only decisions",async()=>{
+test("24-bit mono, nonzero odd pad, missing return and handles-only decisions",async t=>{
   const wav=tinyWav(24,7,8000,1);wav[wav.length-1]=0x6b;
   const wire=await send(wav,"0.000125\t0.00025\tA\n0.0005\t0.000625\tB",{preFrames:1,postFrames:1});
   const a=Buffer.from(wire["clips/C001.wav"]);a[44]^=0x80;
@@ -212,6 +230,9 @@ test("24-bit mono, nonzero odd pad, missing return and handles-only decisions",a
   const result=await apply(wav,wire,ret,r,["C001"]),expected=Buffer.from(wav);
   expected[47]^=0x43;equal(result.audio,expected,"only one byte changed in 24-bit master, not pad or handle");
   equal(await undo(result.audio,result.undoEntries),wav,"source total and odd padding preserved");
-  const ff24=spawnSync(FFMPEG,["-hide_banner","-loglevel","error","-f","wav","-i","pipe:0","-c:a","pcm_s24le","-f","s24le","pipe:1"],{input:Buffer.from(result.audio)});
-  assert.equal(ff24.status,0);equal(ff24.stdout,expected.subarray(44,65),"external 24-bit decoder");
+  await externalOracle(t,"FFmpeg independently decodes 24-bit mono PCM",()=>{
+    const ff24=spawnSync(FFMPEG,["-hide_banner","-loglevel","error","-f","wav","-i","pipe:0","-c:a","pcm_s24le","-f","s24le","pipe:1"],{input:Buffer.from(result.audio),timeout:15000});
+    assert.equal(ff24.status,0,ff24.error?.message||ff24.stderr?.toString());
+    equal(ff24.stdout,expected.subarray(44,65),"external 24-bit decoder");
+  });
 });
