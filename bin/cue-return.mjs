@@ -7,12 +7,14 @@ import {decodeZip,encodeZip} from "../lib/zip.mjs";
 
 const usage=`Cue Return Studio — sender and editor exchange (Node 22+)
   send   --master FILE.wav --labels REGIONS.txt [--pre-frames N --post-frames N] --out exchange.zip
-  review --exchange exchange.zip --returns FOLDER_OR_ZIP --out review.json
+  review --exchange exchange.zip --returns FOLDER_OR_ZIP --out review.json [--require-eligible C001,C002]
   apply  --master FILE.wav --exchange exchange.zip --returns FOLDER_OR_ZIP --review review.json --select C001,C002 --out NEW_FOLDER
   undo   --audio repaired.wav --patch undo.zip --out restored.wav
 Returned folder: flat C001.wav, C002.wav… or clips/C001.wav and optional original exchange.json.
-Output names must be new. Put outputs on a filesystem supporting hard links. Review JSON is not a digital signature.`;
-const options={send:[["master","labels","out"],["pre-frames","post-frames"]],review:[["exchange","returns","out"],[]],
+Output names must be new. Put outputs on a filesystem supporting hard links. Review JSON is not a digital signature.
+Review normally exits 0 after writing diagnostics. --require-eligible writes the same report,
+then exits 3 if any requested cue cannot be approved. Input and output errors exit 2.`;
+const options={send:[["master","labels","out"],["pre-frames","post-frames"]],review:[["exchange","returns","out"],["require-eligible"]],
  apply:[["master","exchange","returns","review","select","out"],[]],undo:[["audio","patch","out"],[]]};
 function args(argv){
   if(!argv.length||argv.includes("--help")||argv.includes("-h")){console.log(usage);return null}
@@ -79,7 +81,20 @@ async function main(){
     console.log(json({exchangeId:m.exchangeId,cues:m.cues.length,output:o.out}));
   }else if(op==="review"){
     const r=await review(await zip(o.exchange),await returns(o.returns));
+    let required=[];
+    if(o["require-eligible"]!==undefined){
+      const ids=o["require-eligible"].split(",").map(id=>id.trim());
+      if(ids.some(id=>!id)||new Set(ids).size!==ids.length)throw Error("--require-eligible needs distinct, nonempty cue IDs.");
+      const byId=new Map(r.rows.map(row=>[row.id,row]));
+      for(const id of ids)if(!byId.has(id))throw Error("Unknown cue ID in --require-eligible: "+id);
+      required=ids.map(id=>byId.get(id));
+    }
     await write(o.out,json(r));console.log(json({approvalId:r.approvalId,rows:r.rows.map(x=>({id:x.id,status:x.status,eligible:x.eligible})),output:o.out}));
+    const blocked=required.filter(row=>!row.eligible);
+    if(blocked.length){
+      console.error("cue-return: Required cues are not eligible: "+blocked.map(row=>row.id+" ("+row.status+")").join(", ")+". Review saved to "+o.out+".");
+      process.exitCode=3;
+    }
   }else if(op==="apply"){
     const ids=o.select.split(",").map(x=>x.trim());
     const r=await apply(await fs.readFile(o.master),await zip(o.exchange),await returns(o.returns),JSON.parse(await fs.readFile(o.review,"utf8")),ids);

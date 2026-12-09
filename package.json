@@ -10,6 +10,8 @@
   },
   "scripts": {
     "start": "node serve.mjs",
+    "lint": "node scripts/lint.mjs",
+    "build": "node scripts/build.mjs",
     "test": "node --test"
   },
   "bin": {
